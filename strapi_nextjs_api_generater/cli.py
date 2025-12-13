@@ -31,11 +31,32 @@ def main():
         version='%(prog)s 1.0.0'
     )
     
+    parser.add_argument(
+        '-w', '--overwrite',
+        action='store_true',
+        default=False,
+        help='覆盖已存在的文件，默认为False'
+    )
+    
+    parser.add_argument(
+        '--filter-pattern',
+        default=None,
+        help='正则表达式模式，用于过滤要生成的域名'
+    )
+    
+    parser.add_argument(
+        '--include',
+        action='append',
+        default=None,
+        help='要包含的域名，可多次使用该参数传入多个域名'
+    )
+    
     args = parser.parse_args()
     
     try:
         print(f'正在从 {args.source} 加载OAS定义...')
-        domains = generate_from_oas(args.source, args.output)
+        print(f'include: {args.include}')
+        domains = generate_from_oas(args.source, args.output, args.overwrite, args.filter_pattern, args.include)
         
         print('\n生成成功！已生成以下域名的API文件：')
         for domain in domains:

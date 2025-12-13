@@ -38,3 +38,4 @@ venv
 *.pyc
 tests/test-output
 /build
+*.egg-info
