@@ -3,35 +3,38 @@
 # @time    : 2025/9/13
 # @author  : timger/yishenggudou
 
-class Field:
-    def __init__(self, name, type, description=None, required=False):
-        self.name = name
-        self.type = type
-        self.description = description
-        self.required = required
+from pydantic import BaseModel, Field as PydanticField
+from typing import Optional, List
 
-class Model:
-    def __init__(self, name, fields, description=None):
-        self.name = name
-        self.fields = fields
-        self.description = description
 
-class Endpoint:
-    def __init__(self, path, method, description=None, request_model=None, response_model=None):
-        self.path = path
-        self.method = method
-        self.description = description
-        self.request_model = request_model
-        self.response_model = response_model
+class Field(BaseModel):
+    name: str
+    type: str
+    description: Optional[str] = None
+    required: bool = False
 
-class Domain:
-    def __init__(self, name, endpoints, models, document_id_field="documentId"):
-        self.name = name
-        self.endpoints = endpoints
-        self.models = models
-        self.document_id_field = document_id_field
 
-class GenerationContext:
-    def __init__(self, domains, output_dir="."):
-        self.domains = domains
-        self.output_dir = output_dir
+class Model(BaseModel):
+    name: str
+    fields: List[Field]
+    description: Optional[str] = None
+
+
+class Endpoint(BaseModel):
+    path: str
+    method: str
+    description: Optional[str] = None
+    request_model: Optional[Model] = None
+    response_model: Optional[Model] = None
+
+
+class Domain(BaseModel):
+    name: str
+    endpoints: List[Endpoint]
+    models: List[Model]
+    document_id_field: str = "documentId"
+
+
+class GenerationContext(BaseModel):
+    domains: List[Domain]
+    output_dir: str = "."

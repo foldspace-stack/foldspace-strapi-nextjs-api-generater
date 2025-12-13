@@ -10,40 +10,31 @@ import os
 import re
 from jinja2 import Environment, FileSystemLoader
 from .models import Field, Model, Endpoint, Domain, GenerationContext
-from openapi_parser.parser.loader import OpenApiParser
-from openapi_parser.model import PathItem, ModelSchema
 
 
 def get_oas_content(source):
-    """获取OAS文件内容并使用OpenApiParser解析，可以是URL或本地文件路径"""
-    parser = OpenApiParser()
-    
+    """获取OAS文件内容，可以是URL或本地文件路径"""
     if source.startswith(('http://', 'https://')):
-        # 对于URL，先下载内容到临时文件
         response = requests.get(source)
         response.raise_for_status()
-        
-        # 确定文件类型
-        if source.endswith('.yaml') or source.endswith('.yml'):
-            file_type = 'yaml'
-        else:
-            file_type = 'json'
-        
-        # 写入临时文件
-        import tempfile
-        with tempfile.NamedTemporaryFile(mode='w', delete=False, suffix=f'.{file_type}') as tmp:
-            tmp.write(response.text)
-            tmp_path = tmp.name
-        
-        # 使用解析器加载临时文件
-        parser.open(tmp_path)
-        os.unlink(tmp_path)  # 删除临时文件
+        content = response.text
     else:
-        # 对于本地文件，直接打开
-        parser.open(source)
+        with open(source, 'r', encoding='utf-8') as f:
+            content = f.read()
     
-    parser.load_all()
-    return parser
+    # 根据文件内容判断格式
+    if 'swagger' in content.lower() or 'openapi' in content.lower():
+        if source.endswith(('.yaml', '.yml')) or 'openapi' in content[:100].lower():
+            return yaml.safe_load(content)
+        else:
+            return json.loads(content)
+    else:
+        # 默认尝试JSON
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError:
+            # 尝试YAML
+            return yaml.safe_load(content)
 
 
 def get_python_type(openapi_type, format=None):
@@ -79,71 +70,41 @@ def get_ts_type(openapi_type, format=None):
 
 
 def parse_schema(schema, model_name):
-    """解析OpenAPI Schema为Model对象，支持ModelSchema对象和原始字典"""
+    """解析OpenAPI Schema为Model对象"""
     fields = []
+    description = schema.get('description')
     
-    # 检查是否为ModelSchema对象
-    if hasattr(schema, 'cls') and hasattr(schema.cls, 'properties'):
-        # 使用ModelSchema对象的属性
-        properties = schema.cls.properties
-        required_fields = schema.cls.required_properties if hasattr(schema.cls, 'required_properties') else []
-        description = schema.description
-        
-        for prop_name, prop in properties.items():
-            field_description = prop.description if hasattr(prop, 'description') else None
-            required = prop_name in required_fields
-            
-            if hasattr(prop, 'type') and prop.type:
-                field_type = get_ts_type(prop.type, prop.format if hasattr(prop, 'format') else None)
-            elif hasattr(prop, 'schema_ref') and prop.schema_ref:
-                # 处理引用类型
-                ref_path = prop.schema_ref.split('/')[-1]
-                field_type = ref_path
-            else:
-                field_type = 'any'
-            
-            fields.append(Field(prop_name, field_type, field_description, required))
-    else:
-        # 兼容原始字典格式
-        properties = schema.get('properties', {})
-        required_fields = schema.get('required', [])
-        
-        for name, prop in properties.items():
-            description = prop.get('description')
-            required = name in required_fields
-            
-            if '$ref' in prop:
-                # 处理引用类型
-                ref_path = prop['$ref'].split('/')[-1]
-                field_type = ref_path
-            elif 'type' in prop:
-                field_type = get_ts_type(prop['type'], prop.get('format'))
-            else:
-                field_type = 'any'
-            
-            fields.append(Field(name, field_type, description, required))
-        
-        description = schema.get('description')
+    # 处理原始字典格式
+    properties = schema.get('properties', {})
+    required_fields = schema.get('required', [])
     
-    return Model(model_name, fields, description)
+    for name, prop in properties.items():
+        field_description = prop.get('description')
+        required = name in required_fields
+        
+        if '$ref' in prop:
+            # 处理引用类型
+            ref_path = prop['$ref'].split('/')[-1]
+            field_type = ref_path
+        elif 'type' in prop:
+            field_type = get_ts_type(prop['type'], prop.get('format'))
+        else:
+            field_type = 'any'
+        
+        fields.append(Field(name=name, type=field_type, description=field_description, required=required))
+    
+    return Model(name=model_name, fields=fields, description=description)
 
 
-def parse_components(components):
-    """解析OAS components中的schemas为Model对象列表，支持components对象和原始字典"""
+def parse_components(parser):
+    """解析OAS components中的schemas为Model对象列表"""
     models = []
     
-    # 检查是否为openapi-parser提供的components对象
-    if hasattr(components, 'schema_objects'):
-        # 使用解析器提供的schema_objects
-        for schema_name, schema in components.schema_objects.items():
-            model = parse_schema(schema, schema_name)
-            models.append(model)
-    elif hasattr(components, 'get'):
-        # 兼容原始字典格式
-        schemas = components.get('schemas', {})
-        for name, schema in schemas.items():
-            model = parse_schema(schema, name)
-            models.append(model)
+    # 处理字典格式
+    schemas = parser.get('components', {}).get('schemas', {})
+    for name, schema in schemas.items():
+        model = parse_schema(schema, name)
+        models.append(model)
     
     return models
 
@@ -156,87 +117,38 @@ def extract_domain_from_path(path):
     return 'default'
 
 
-def parse_paths(paths, components):
-    """解析OAS paths为Endpoint对象和Domain对象，支持路径对象和原始字典"""
+def parse_paths(parser, components=None):
+    """解析OAS paths为Endpoint对象和Domain对象"""
     domain_map = {}
     
-    # 检查是否为openapi-parser提供的路径对象集合
-    if hasattr(paths, 'items'):
-        # 使用解析器提供的路径对象
-        for path, path_item in paths.items():
-            domain_name = extract_domain_from_path(path)
-            
-            if domain_name not in domain_map:
-                domain_map[domain_name] = {
-                    'endpoints': [],
-                    'models': []
-                }
-            
-            # 获取所有HTTP方法
-            http_methods = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options', 'trace']
-            for method in http_methods:
-                if hasattr(path_item, method):
-                    operation = getattr(path_item, method)
-                    if operation:
-                        description = operation.description if hasattr(operation, 'description') else None
-                        endpoint = Endpoint(
-                            path=path,
-                            method=method.upper(),
-                            description=description
-                        )
-                        domain_map[domain_name]['endpoints'].append(endpoint)
-    elif hasattr(paths, 'path_items'):
-        # 另一种可能的路径对象结构
-        for path, path_item in paths.path_items.items():
-            domain_name = extract_domain_from_path(path)
-            
-            if domain_name not in domain_map:
-                domain_map[domain_name] = {
-                    'endpoints': [],
-                    'models': []
-                }
-            
-            # 获取所有HTTP方法
-            http_methods = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options', 'trace']
-            for method in http_methods:
-                if hasattr(path_item, method):
-                    operation = getattr(path_item, method)
-                    if operation:
-                        description = operation.description if hasattr(operation, 'description') else None
-                        endpoint = Endpoint(
-                            path=path,
-                            method=method.upper(),
-                            description=description
-                        )
-                        domain_map[domain_name]['endpoints'].append(endpoint)
-    elif hasattr(paths, 'get'):
-        # 兼容原始字典格式
-        for path, methods in paths.items():
-            domain_name = extract_domain_from_path(path)
-            
-            if domain_name not in domain_map:
-                domain_map[domain_name] = {
-                    'endpoints': [],
-                    'models': []
-                }
-            
-            for method, operation in methods.items():
-                endpoint = Endpoint(
-                    path=path,
-                    method=method.upper(),
-                    description=operation.get('description')
-                )
-                domain_map[domain_name]['endpoints'].append(endpoint)
+    # 处理字典格式
+    paths_dict = parser.get('paths', {})
+    for path, methods in paths_dict.items():
+        domain_name = extract_domain_from_path(path)
+        
+        if domain_name not in domain_map:
+            domain_map[domain_name] = {
+                'endpoints': [],
+                'models': []
+            }
+        
+        for method, operation in methods.items():
+            endpoint = Endpoint(
+                path=path,
+                method=method.upper(),
+                description=operation.get('description')
+            )
+            domain_map[domain_name]['endpoints'].append(endpoint)
     
     # 合并所有模型到每个域名
-    all_models = parse_components(components)
+    all_models = parse_components(parser)
     for domain in domain_map.values():
         domain['models'] = all_models.copy()
     
     # 转换为Domain对象列表
     domains = []
     for name, data in domain_map.items():
-        domains.append(Domain(name, data['endpoints'], data['models']))
+        domains.append(Domain(name=name, endpoints=data['endpoints'], models=data['models']))
     
     return domains
 
@@ -306,27 +218,15 @@ def generate_code(context):
 
 
 def generate_from_oas(source, output_dir='.'):
-    """从OAS源生成代码，支持使用OpenApiParser解析"""
-    # 获取OAS内容并解析
-    result = get_oas_content(source)
+    """从OAS源生成代码"""
+    # 获取OAS内容（返回解析后的字典）
+    parser = get_oas_content(source)
     
-    # 解析OAS内容，区分OpenApiParser实例和原始字典
-    if hasattr(result, 'path_items') and hasattr(result, 'components'):
-        # 使用OpenApiParser实例
-        paths = result.path_items
-        components = result.components
-    elif hasattr(result, 'get'):
-        # 兼容原始字典格式
-        paths = result.get('paths', {})
-        components = result.get('components', {})
-    else:
-        raise ValueError("Invalid OAS content format")
-    
-    # 生成Domain对象
-    domains = parse_paths(paths, components)
+    # 解析OAS内容
+    domains = parse_paths(parser)
     
     # 创建GenerationContext
-    context = GenerationContext(domains, output_dir)
+    context = GenerationContext(domains=domains, output_dir=output_dir)
     
     # 生成代码
     generate_code(context)

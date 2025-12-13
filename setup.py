@@ -30,6 +30,12 @@ setup(
     install_requires=[
         line.strip() for line in open('requirements.txt').readlines() if line.strip()
     ],
+    
+    extras_require={
+        'dev': [
+            'pytest',
+        ],
+    },
 
     entry_points={
         'console_scripts': [
