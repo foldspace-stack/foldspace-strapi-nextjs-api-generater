@@ -40,8 +40,14 @@ setup(
     entry_points={
         'console_scripts': [
             'strapi-nextjs-api-generate=strapi_nextjs_api_generater.cli:main',
+            'strapi-nextjs-generate=strapi_nextjs_api_generater.cli:main',
+
         ],
     },
+
+    scripts=[
+        'strapi_nextjs_api_generater/strapi-helper-cli.py',
+    ],
 
     classifiers=[
         'Development Status :: 4 - Beta',
