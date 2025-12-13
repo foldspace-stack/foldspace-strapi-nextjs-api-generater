@@ -1,0 +1,13 @@
+# {{ domain_name }} 类型定义
+
+{% for model in models %}
+## {{ model.name }}
+{% if model.description %}{{ model.description }}{% endif %}
+
+| 字段名 | 类型 | 必填 | 描述 |
+|-------|------|------|------|
+{% for field in model.fields %}
+| {{ field.name }} | {{ field.type }} | {% if field.required %}是{% else %}否{% endif %} | {{ field.description or "" }} |
+{% endfor %}
+
+{% endfor %}

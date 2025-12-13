@@ -15,30 +15,39 @@ def read(filename):
 
 setup(
     name="foldspace-strapi-nextjs-api-generater",
-    version="0.1.0",
-    url="https://github.com/kragniz/cookiecutter-pypackage-minimal",
+    version="1.0.0",
+    url="https://github.com/yishenggudou/foldspace-strapi-nextjs-api-generater",
     license='MIT',
 
     author="yishenggudou",
     author_email="yishenggudou@gmail.com",
 
-    description="An opinionated, minimal cookiecutter template for Python packages",
+    description="根据 OpenAPI Specification (OAS) 定义自动生成 Next.js API 文件的工具",
     long_description=read("README.rst"),
 
     packages=find_packages(exclude=('tests',)),
 
-    install_requires=[],
+    install_requires=[
+        line.strip() for line in open('requirements.txt').readlines() if line.strip()
+    ],
+
+    entry_points={
+        'console_scripts': [
+            'strapi-nextjs-api-generate=strapi_nextjs_api_generater.cli:main',
+        ],
+    },
 
     classifiers=[
-        'Development Status :: 2 - Pre-Alpha',
+        'Development Status :: 4 - Beta',
         'License :: OSI Approved :: MIT License',
         'Programming Language :: Python',
-        'Programming Language :: Python :: 2',
-        'Programming Language :: Python :: 2.7',
         'Programming Language :: Python :: 3',
-        'Programming Language :: Python :: 3.4',
-        'Programming Language :: Python :: 3.5',
-        'Programming Language :: Python :: 3.6',
         'Programming Language :: Python :: 3.7',
+        'Programming Language :: Python :: 3.8',
+        'Programming Language :: Python :: 3.9',
+        'Programming Language :: Python :: 3.10',
+        'Programming Language :: Python :: 3.11',
+        'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
     ],
 )

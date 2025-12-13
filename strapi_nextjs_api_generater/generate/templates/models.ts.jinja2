@@ -1,0 +1,15 @@
+// {{ domain_name }} 实体类型定义
+
+{% for model in models %}
+/**
+ * {{ model.name }} - {{ model.description or '' }}
+ */
+export interface {{ model.name }} {
+  {% for field in model.fields %}
+  {% if field.required %}{{ field.name }}: {{ field.type }} // {{ field.description or '' }}
+  {% else %}{{ field.name }}?: {{ field.type }} // {{ field.description or '' }}
+  {% endif %}
+  {% endfor %}
+}
+
+{% endfor %}
