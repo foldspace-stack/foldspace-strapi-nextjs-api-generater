@@ -1,0 +1,1 @@
+1. python 使用  `./venv/bin/python`  
